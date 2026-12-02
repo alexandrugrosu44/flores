@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ramo de lirios</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  body{display:flex;flex-direction:column;align-items:center;justify-content:center;
+       font-family:Georgia,"Times New Roman",serif;color:#f7dce9;-webkit-tap-highlight-color:transparent}
+  canvas{display:block}
+  #msg{margin:6px 16px 0;font-size:clamp(18px,5vw,26px);font-style:italic;letter-spacing:.02em;text-align:center;min-height:1.2em}
+</style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<div id="msg"></div>
+<script>
+// Cambia aquí el mensaje que aparece debajo del ramo (déjalo vacío para quitarlo)
+const MENSAJE = "Para ti";
+
+const COLS = 100, ROWS = 112, PX = 4, PY = 8;
+const SW = COLS * PX, SH = ROWS * PY, U = SW / 100;      // escena: 100 x 224 unidades
+const RAMP = ".,:;-=+*#%@";
+const DURATION = 9500;
+
+const sc = document.createElement('canvas'); sc.width = SW; sc.height = SH;
+const sx = sc.getContext('2d');
+const sm = document.createElement('canvas'); sm.width = COLS; sm.height = ROWS;
+const smx = sm.getContext('2d', { willReadFrequently: true });
+smx.imageSmoothingEnabled = true; smx.imageSmoothingQuality = 'high';
+const out = document.getElementById('out'), ox = out.getContext('2d');
+document.getElementById('msg').textContent = MENSAJE;
+
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
+const BASE = 220;
+
+// Lirios (r = tamaño, pink = rosa o blanco, g0 = momento en que empieza a crecer el tallo)
+const F = [
+  { x: 50, y: 50,  r: 21, pink: 1, rot: -.3, g0: .20 },
+  { x: 26, y: 76,  r: 19, pink: 0, rot: .4,  g0: .08 },
+  { x: 75, y: 72,  r: 20, pink: 1, rot: .1,  g0: .12 },
+  { x: 50, y: 98,  r: 21, pink: 0, rot: .9,  g0: .16 },
+  { x: 18, y: 112, r: 16, pink: 1, rot: .2,  g0: .02 },
+  { x: 84, y: 108, r: 17, pink: 0, rot: -.5, g0: .06 },
+  { x: 35, y: 132, r: 16, pink: 1, rot: .7,  g0: .00 },
+  { x: 66, y: 130, r: 17, pink: 0, rot: .3,  g0: .04 },
+];
+const BUDS = [
+  { x: 36, y: 38, r: 9, pink: 0, g0: .10 },
+  { x: 64, y: 34, r: 9, pink: 1, g0: .14 },
+  { x: 10, y: 88, r: 8, pink: 0, g0: .04 },
+  { x: 92, y: 86, r: 8, pink: 1, g0: .08 },
+];
+const ITEMS = [...F.map(f => ({ ...f, bud: false })), ...BUDS.map(b => ({ ...b, bud: true }))]
+  .sort((a, b) => b.y - a.y);
+ITEMS.forEach((it, i) => it.i = i);
+
+function curve(it, t, time, u) {
+  const sw = Math.sin(time * .0009 + it.i * 1.7) * 1.8 * ease((u - .85) / .15);
+  const p0 = { x: 50 + (it.x - 50) * .12, y: BASE };
+  const p2 = { x: it.x + sw, y: it.y };
+  const c = { x: p0.x + (p2.x - p0.x) * .15, y: p2.y + (BASE - p2.y) * .45 };
+  const m = 1 - t;
+  return { x: m * m * p0.x + 2 * m * t * c.x + t * t * p2.x,
+           y: m * m * p0.y + 2 * m * t * c.y + t * t * p2.y };
+}
+
+function leaf(x, y, ang, len, wf) {
+  sx.save(); sx.translate(x * U, y * U); sx.rotate(ang);
+  const L = len * U, W = len * (wf || .22) * U;
+  const g = sx.createLinearGradient(0, 0, L, 0);
+  g.addColorStop(0, '#1f7a34'); g.addColorStop(1, '#6fdc6a');
+  sx.fillStyle = g; sx.beginPath(); sx.moveTo(0, 0);
+  sx.bezierCurveTo(L * .3, -W, L * .75, -W, L, 0);
+  sx.bezierCurveTo(L * .75, W, L * .3, W, 0, 0); sx.fill(); sx.restore();
+}
+
+function petal(L, W, pink) {
+  sx.beginPath(); sx.moveTo(0, 0);
+  sx.bezierCurveTo(L * .25, -W, L * .7, -W * 1.1, L, 0);
+  sx.bezierCurveTo(L * .7, W * 1.1, L * .25, W, 0, 0);
+  const g = sx.createLinearGradient(0, 0, L, 0);
+  if (pink) {
+    g.addColorStop(0, '#d7ee8a'); g.addColorStop(.12, '#ffd2e6');
+    g.addColorStop(.45, '#ff3f9b'); g.addColorStop(.8, '#ff86bd'); g.addColorStop(1, '#fff0f7');
+  } else {
+    g.addColorStop(0, '#d9ec95'); g.addColorStop(.2, '#ffffff'); g.addColorStop(1, '#f2f2ea');
+  }
+  sx.fillStyle = g; sx.fill();
+  sx.strokeStyle = pink ? 'rgba(255,255,255,.55)' : 'rgba(190,200,160,.7)';
+  sx.lineWidth = .8 * U / 2; sx.beginPath(); sx.moveTo(L * .08, 0); sx.lineTo(L * .85, 0); sx.stroke();
+}
+
+function bud(x, y, ang, r, pink, grow) {
+  sx.save(); sx.translate(x * U, y * U); sx.rotate(ang);
+  const L = r * 1.5 * grow * U, W = r * .42 * grow * U;
+  const g = sx.createLinearGradient(0, 0, L, 0);
+  g.addColorStop(0, '#5fbf4f'); g.addColorStop(.55, '#b8e98a');
+  g.addColorStop(1, pink ? '#ff8cc3' : '#ffffff');
+  sx.fillStyle = g; sx.beginPath(); sx.moveTo(0, 0);
+  sx.bezierCurveTo(L * .3, -W * 1.2, L * .8, -W, L, 0);
+  sx.bezierCurveTo(L * .8, W, L * .3, W * 1.2, 0, 0); sx.fill(); sx.restore();
+}
+
+function lily(x, y, r, rot, pink, q) {
+  sx.save(); sx.translate(x * U, y * U);
+  for (let k = 0; k < 6; k++) {
+    const a = rot + k * Math.PI / 3, inner = k % 2;
+    const L = r * U * (inner ? .88 : 1) * (.4 + .6 * q);
+    const W = L * (.3 + .08 * q);
+    sx.save(); sx.rotate(a); petal(L, W, pink); sx.restore();
+  }
+  // estambres y pistilo
+  const s = r * U * .6 * q;
+  for (let k = 0; k < 6; k++) {
+    const a = rot + .3 + k * 1.05, ex = Math.cos(a) * s, ey = Math.sin(a) * s;
+    sx.strokeStyle = '#e8f3a0'; sx.lineWidth = .7 * U / 2;
+    sx.beginPath(); sx.moveTo(0, 0); sx.lineTo(ex, ey); sx.stroke();
+    sx.fillStyle = '#ff9a2e'; sx.beginPath(); sx.arc(ex, ey, 1.1 * U / 2 + 1, 0, 7); sx.fill();
+  }
+  sx.fillStyle = '#9be36a'; sx.beginPath(); sx.arc(0, 0, r * U * .08 + 1, 0, 7); sx.fill();
+  sx.restore();
+}
+
+function ribbon(a) {
+  sx.save(); sx.globalAlpha = a; sx.translate(50 * U, 186 * U);
+  const col = '#ff2f93', hi = '#ff8cc3';
+  for (const d of [-1, 1]) {
+    sx.save(); sx.scale(d, 1);
+    sx.fillStyle = col; sx.beginPath(); sx.moveTo(0, 0);
+    sx.bezierCurveTo(10 * U, -12 * U, 20 * U, -8 * U, 17 * U, 2 * U);
+    sx.bezierCurveTo(14 * U, 10 * U, 6 * U, 4 * U, 0, 0); sx.fill();
+    sx.strokeStyle = hi; sx.lineWidth = 1.2 * U / 2;
+    sx.beginPath(); sx.moveTo(3 * U, -1 * U); sx.quadraticCurveTo(11 * U, -5 * U, 15 * U, 0); sx.stroke();
+    sx.fillStyle = col; sx.beginPath(); sx.moveTo(0, 2 * U);
+    sx.lineTo(6 * U * 1, 24 * U); sx.lineTo(1 * U, 21 * U); sx.lineTo(-1 * U, 3 * U); sx.fill();
+    sx.restore();
+  }
+  sx.fillStyle = hi; sx.beginPath(); sx.arc(0, 1 * U, 3 * U, 0, 7); sx.fill();
+  sx.restore();
+}
+
+function scene(u, time) {
+  sx.fillStyle = '#000'; sx.fillRect(0, 0, SW, SH);
+  // hojas de hierba en la base
+  const gb = ease(u / .35);
+  for (let k = 0; k < 14; k++) {
+    const a = -Math.PI / 2 + (k - 6.5) * .07;
+    leaf(50 + (k - 6.5) * .6, BASE + 2, a, (30 + (k % 4) * 7) * gb, .07);
+  }
+  for (const it of ITEMS) {
+    const g = ease((u - it.g0) / .4);
+    if (g <= 0) continue;
+    // tallo
+    sx.strokeStyle = '#3cae4c'; sx.lineWidth = 1.6 * U; sx.lineCap = 'round';
+    sx.beginPath();
+    const n = 24;
+    for (let k = 0; k <= n; k++) {
+      const p = curve(it, g * k / n, time, u);
+      k ? sx.lineTo(p.x * U, p.y * U) : sx.moveTo(p.x * U, p.y * U);
+    }
+    sx.stroke();
+    // hojas del tallo
+    for (const [pos, side] of [[.35, -1], [.58, 1], [.76, -1]]) {
+      if (g > pos + .05 && !it.bud) {
+        const p = curve(it, pos, time, u), s = ease((g - pos) / .2);
+        leaf(p.x, p.y, -Math.PI / 2 + side * 1.0, 11 * s, .16);
+      }
+    }
+  }
+  // cintas
+  if (u > .5) ribbon(ease((u - .5) / .25));
+  // cabezas
+  for (const it of ITEMS) {
+    const g = ease((u - it.g0) / .4);
+    if (g < .98) continue;
+    const head = curve(it, 1, time, u), prev = curve(it, .96, time, u);
+    const ang = Math.atan2(head.y - prev.y, head.x - prev.x);
+    const p = ease((u - it.g0 - .4) / .35);
+    if (it.bud) { bud(head.x, head.y, ang, it.r * .85, it.pink, .6 + .4 * ease((u - it.g0 - .4) / .3)); continue; }
+    if (p < .2) bud(head.x, head.y, ang, it.r * .85, it.pink, 1);
+    else lily(head.x, head.y, it.r * .76, it.rot + Math.sin(time * .0006 + it.i) * .04, it.pink, clamp((p - .2) / .8));
+  }
+}
+
+let cw = 6;
+function resize() {
+  const msgH = MENSAJE ? 56 : 0;
+  cw = Math.min(innerWidth / COLS, (innerHeight - msgH) / (ROWS * 2));
+  const dpr = window.devicePixelRatio || 1;
+  out.style.width = COLS * cw + 'px'; out.style.height = ROWS * 2 * cw + 'px';
+  out.width = Math.round(COLS * cw * dpr); out.height = Math.round(ROWS * 2 * cw * dpr);
+  ox.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+function render() {
+  smx.drawImage(sc, 0, 0, COLS, ROWS);
+  const d = smx.getImageData(0, 0, COLS, ROWS).data;
+  ox.fillStyle = '#000'; ox.fillRect(0, 0, COLS * cw, ROWS * 2 * cw);
+  ox.font = 'bold ' + (cw / .6).toFixed(1) + 'px "Courier New",monospace';
+  ox.textAlign = 'center'; ox.textBaseline = 'middle';
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const i = (r * COLS + c) * 4, R = d[i], G = d[i + 1], B = d[i + 2];
+    const Y = (.3 * R + .59 * G + .11 * B) / 255, mx = Math.max(R, G, B);
+    if (mx < 40) continue;
+    const k = 1.25 * Math.min(1.6, 255 / mx);
+    ox.fillStyle = `rgb(${Math.min(255, R * k) | 0},${Math.min(255, G * k) | 0},${Math.min(255, B * k) | 0})`;
+    ox.fillText(RAMP[Math.min(RAMP.length - 1, (Math.pow(Y, .75) * RAMP.length) | 0)], (c + .5) * cw, (r + .5) * cw * 2);
+  }
+}
+
+let start = performance.now(), last = 0;
+addEventListener('pointerdown', () => { start = performance.now(); });
+(function loop(now) {
+  requestAnimationFrame(loop);
+  if (now - last < 33) return; last = now;
+  const u = clamp((now - start) / DURATION);
+  scene(u, now); render();
+})(performance.now());
+</script>
+</body>
+</html>
